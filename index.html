@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LINE BOIL STUDIO｜AI不使用・手描き線揺れジェネレーター</title>
+  <meta name="description" content="AI不使用・完全ブラウザ内処理。入れたイラストや文字をアニメの手描き線揺れ（ラインボイル）に変換してGIF・透過APNG・動画・連番PNGで書き出せる無料ツール。" />
+  <meta property="og:title" content="LINE BOIL STUDIO｜AI不使用・手描き線揺れジェネレーター" />
+  <meta property="og:description" content="AI不使用・画像送信ゼロ。静止画イラストを手描きアニメ風のラインボイルに変換してGIF・透過APNG・動画で保存できます。" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('lineboil_theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.dataset.theme = saved;
+        }
+      } catch (e) {}
+    })();
+  </script>
+</head>
+<body>
+  <div id="dropOverlay" class="drop-overlay" hidden>
+    <div class="drop-overlay-box">
+      <span class="drop-tag">IMPORT FOOTAGE</span>
+      <p data-i18n="dropTitle">ここに画像をドロップして読み込み</p>
+      <small data-i18n="dropSub">PNG（透過対応）・JPG・WebP・SVG ／ 外部サーバーへの送信は一切ありません</small>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <rect x="2" y="2" width="9" height="9" rx="1.2" stroke="currentColor" stroke-width="1.6"/>
+          <path d="M5 13.5H12.5C13.0523 13.5 13.5 13.0523 13.5 12.5V5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="brand-title-row">
+        <h1>LINE BOIL STUDIO</h1>
+        <span class="badge-no-ai" data-i18n="badgeNoAi" data-i18n-title="badgeNoAiTitle" title="生成AI不使用・画像は外部送信されずブラウザ内だけで処理されます">
+          AI不使用・ローカル処理
+        </span>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <div class="sample-bar" aria-label="Samples">
+        <span class="sample-label" data-i18n="sampleLabel">サンプル</span>
+        <button type="button" class="chip-btn active" data-sample="china_girl" data-i18n="sampleChina">チャイナ</button>
+        <button type="button" class="chip-btn" data-sample="midori_01" data-i18n="sampleMidori">みどり</button>
+      </div>
+
+      <select id="langSelect" class="lang-select" aria-label="Language">
+        <option value="ja">日本語</option>
+        <option value="en">English</option>
+        <option value="zh">中文</option>
+        <option value="ko">한국어</option>
+      </select>
+
+      <button type="button" id="themeToggleBtn" class="theme-toggle-btn" aria-label="Toggle Theme" title="テーマ切替 (Dark / Light)">
+        <svg class="icon-sun" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M8 1.5V3M8 13V14.5M1.5 8H3M13 8H14.5M3.4 3.4L4.45 4.45M11.55 11.55L12.6 12.6M12.6 3.4L11.55 4.45M4.45 11.55L3.4 12.6" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+        <svg class="icon-moon" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.6 5.6 0 1 0 7 7Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+        </svg>
+        <span id="themeToggleLabel">Light</span>
+      </button>
+
+      <label class="upload-btn">
+        <input type="file" id="fileInput" accept="image/*" hidden />
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M8 3.25V12.75M3.25 8H12.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span data-i18n="uploadBtn">画像を開く</span>
+      </label>
+    </div>
+  </header>
+
+  <main class="studio-grid">
+    <!-- Left / Center: Composition Viewport + Docked Render Queue -->
+    <section class="stage-column">
+      <div class="light-table-card">
+        <!-- AE-style Composition Panel Tab & Telemetry -->
+        <div class="pegbar-header">
+          <div class="panel-tab-group">
+            <span class="panel-tab active" data-i18n="panelComp">コンポジション</span>
+            <div class="cel-spec">
+              <span class="mono-pill" id="celIndicator">CEL 01 / 03</span>
+              <span class="mono-pill subtle" id="fpsIndicator">8 FPS</span>
+              <span class="mono-pill muted" id="sizeIndicator">-- × -- px</span>
+              <span class="mono-pill muted" id="renderTimeIndicator">-- ms</span>
+            </div>
+          </div>
+
+          <div class="res-selector-wrap">
+            <label for="maxSizeSelect" data-i18n="maxSizeLabel">出力長辺</label>
+            <select id="maxSizeSelect">
+              <option value="512" data-i18n="size512">512px（スタンプ軽量）</option>
+              <option value="800" selected data-i18n="size800">800px（標準・快適）</option>
+              <option value="1200" data-i18n="size1200">1200px（高精細MV）</option>
+              <option value="1600" data-i18n="size1600">1600px（大判）</option>
+              <option value="0" data-i18n="sizeOrig">原寸のまま</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Main Canvas Viewport -->
+        <div class="viewport-wrap" id="viewportWrap">
+          <div class="canvas-stack" id="canvasStack">
+            <canvas id="previewCanvas" width="600" height="600"></canvas>
+            <canvas id="maskOverlayCanvas" width="600" height="600"></canvas>
+          </div>
+          <div class="brush-cursor" id="brushCursor" hidden></div>
+        </div>
+
+        <!-- Composition Bottom Transport & View Controls -->
+        <div class="stage-toolbar">
+          <div class="playback-controls">
+            <button type="button" id="playPauseBtn" class="tool-btn primary-ink" data-i18n-title="playBtnTitle" title="再生 / 一時停止 (Space)">
+              ⏸ 停止
+            </button>
+            <div class="cel-tabs" id="celTabs" role="tablist" aria-label="Cels"></div>
+          </div>
+
+          <div class="animator-toggles">
+            <button type="button" id="onionSkinBtn" class="tool-btn" data-i18n="onionSkinBtn" data-i18n-title="onionSkinTitle" title="前後のコマを赤・青の透かしで重ねます">
+              オニオンスキン
+            </button>
+            <button type="button" id="compareOrigBtn" class="tool-btn" data-i18n="compareOrigBtn" data-i18n-title="compareOrigTitle" title="押している間、揺れる前の原画を表示します">
+              原画比較（長押し）
+            </button>
+            <button type="button" id="protectBrushBtn" class="tool-btn accent-blue" data-i18n="protectBrushBtn" data-i18n-title="protectBrushTitle" title="目や文字など、揺らしたくない場所を塗って固定します">
+              保護ブラシ
+            </button>
+          </div>
+        </div>
+
+        <!-- Collapsible Protection Brush Drawer -->
+        <div class="brush-drawer" id="brushDrawer" hidden>
+          <div class="brush-drawer-inner">
+            <span class="brush-badge" data-i18n="brushBadge">保護マスク編集中（青く塗った領域は固定されます）</span>
+            <div class="brush-controls">
+              <div class="seg-group">
+                <button type="button" class="seg-btn active" id="brushModePaint" data-i18n="brushPaint">塗る（固定）</button>
+                <button type="button" class="seg-btn" id="brushModeErase" data-i18n="brushErase">消しゴム</button>
+              </div>
+              <label class="inline-slider">
+                <span data-i18n="brushSizeLabel">太さ</span>
+                <input type="range" id="brushSizeInput" min="8" max="140" value="42" />
+                <output id="brushSizeVal">42px</output>
+              </label>
+              <button type="button" class="mini-btn" id="clearMaskBtn" data-i18n="clearMaskBtn">マスク消去</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Docked Render Queue / Export Panel -->
+      <div class="export-card">
+        <div class="export-header">
+          <div class="panel-tab-group">
+            <span class="panel-tab active" data-i18n="exportHeading">レンダーキュー / 書き出し</span>
+            <span class="export-sub-inline" data-i18n="exportSub">ブラウザ内ローカルエンコード</span>
+          </div>
+          <div class="video-duration-select">
+            <label for="videoSecSelect" data-i18n="videoSecLabel">動画ループ</label>
+            <select id="videoSecSelect">
+              <option value="3">3秒</option>
+              <option value="5" selected>5秒</option>
+              <option value="8">8秒</option>
+              <option value="10">10秒</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="export-body">
+          <div class="export-buttons">
+            <button type="button" class="export-btn main-export" id="exportGifBtn">
+              <span class="exp-format">GIF</span>
+              <span class="exp-text">
+                <strong data-i18n="expGifTitle">アニメGIF</strong>
+                <small data-i18n="expGifDesc">透過対応・X / Discord</small>
+              </span>
+            </button>
+
+            <button type="button" class="export-btn" id="exportApngBtn">
+              <span class="exp-format apng">APNG</span>
+              <span class="exp-text">
+                <strong data-i18n="expApngTitle">透過APNG</strong>
+                <small data-i18n="expApngDesc">32bitフルカラー透過</small>
+              </span>
+            </button>
+
+            <button type="button" class="export-btn" id="exportVideoBtn">
+              <span class="exp-format video">VIDEO</span>
+              <span class="exp-text">
+                <strong data-i18n="expVideoTitle">ループ動画</strong>
+                <small data-i18n="expVideoDesc">X / TikTok / リール用</small>
+              </span>
+            </button>
+
+            <button type="button" class="export-btn" id="exportZipBtn">
+              <span class="exp-format zip">ZIP</span>
+              <span class="exp-text">
+                <strong data-i18n="expZipTitle">連番透過PNG</strong>
+                <small data-i18n="expZipDesc">AE / CapCut / クリスタ用</small>
+              </span>
+            </button>
+
+            <button type="button" class="export-btn" id="exportSheetBtn">
+              <span class="exp-format sheet">SHEET</span>
+              <span class="exp-text">
+                <strong data-i18n="expSheetTitle">スプライトシート</strong>
+                <small data-i18n="expSheetDesc">ゲーム・Web実装用</small>
+              </span>
+            </button>
+          </div>
+
+          <div class="export-status" id="exportStatus" hidden></div>
+          <div class="export-result-box" id="exportResultBox" hidden>
+            <div class="export-result-media" id="exportResultMedia"></div>
+            <div class="export-result-actions">
+              <p class="export-result-title" id="exportResultTitle"></p>
+              <p class="export-result-hint" id="exportResultHint"></p>
+              <div class="export-result-btns">
+                <button type="button" class="tool-btn primary-ink" id="shareFileBtn" data-i18n="shareFileBtn" hidden>
+                  写真アプリに保存 / 共有
+                </button>
+                <a class="tool-btn" id="directDownloadLink" data-i18n="directDownloadBtn" download>
+                  ファイルとして保存
+                </a>
+                <button type="button" class="mini-btn" id="closeResultBtn" data-i18n="closeBtn">閉じる</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: AE-style Docked Effect Controls Panel -->
+    <aside class="controls-column">
+      <div class="inspector-header">
+        <span class="panel-tab active" data-i18n="panelInspector">エフェクトコントロール</span>
+        <button type="button" class="text-reset-btn" id="resetParamsBtn" data-i18n="resetParamsBtn">初期値に戻す</button>
+      </div>
+
+      <div class="inspector-scroll">
+        <!-- Presets -->
+        <section class="panel-card">
+          <div class="panel-title-row">
+            <h2 data-i18n="sec1Title">プリセット</h2>
+            <button type="button" class="mini-btn" id="rerollSeedBtn" data-i18n-title="rerollSeedTitle" title="揺れの乱数パターンを新しく振り直します">
+              <span data-i18n="rerollSeedPrefix">シード再生成</span>
+              <span class="seed-code">#<span id="seedLabel">2026</span></span>
+            </button>
+          </div>
+          <div class="preset-grid" id="presetGrid"></div>
+        </section>
+
+        <!-- Mode & Timing -->
+        <section class="panel-card">
+          <div class="panel-title-row">
+            <h2 data-i18n="sec2Title">作画モード・タイミング</h2>
+          </div>
+          <div class="mode-tabs" id="modeTabs">
+            <button type="button" class="mode-tab active" data-mode="edge-focus">
+              <strong data-i18n="modeEdgeTitle">輪郭優先</strong>
+              <small data-i18n="modeEdgeDesc">線のみ揺らす（顔崩れ防止）</small>
+            </button>
+            <button type="button" class="mode-tab" data-mode="standard">
+              <strong data-i18n="modeStdTitle">全体揺れ</strong>
+              <small data-i18n="modeStdDesc">スタンプ・ロゴ向け</small>
+            </button>
+            <button type="button" class="mode-tab" data-mode="cel-offset">
+              <strong data-i18n="modeCelTitle">手描き色ズレ</strong>
+              <small data-i18n="modeCelDesc">線と塗りを個別に揺らす</small>
+            </button>
+            <button type="button" class="mode-tab" data-mode="sketch">
+              <strong data-i18n="modeSketchTitle">線画抽出</strong>
+              <small data-i18n="modeSketchDesc">原画スケッチ風に変換</small>
+            </button>
+          </div>
+
+          <div class="slider-grid two-col">
+            <div class="control-row">
+              <div class="label-line">
+                <label for="frameCountInput" data-i18n="frameCountLabel">ループ枚数</label>
+                <output id="frameCountVal">3枚</output>
+              </div>
+              <input type="range" id="frameCountInput" min="2" max="6" step="1" value="3" />
+            </div>
+
+            <div class="control-row">
+              <div class="label-line">
+                <label for="fpsInput" data-i18n="fpsLabel">フレームレート</label>
+                <output id="fpsVal">8 fps</output>
+              </div>
+              <input type="range" id="fpsInput" min="3" max="16" step="1" value="8" />
+            </div>
+          </div>
+        </section>
+
+        <!-- Line Boil Parameters -->
+        <section class="panel-card">
+          <div class="panel-title-row">
+            <h2 data-i18n="sec3Title">線揺れパラメータ</h2>
+          </div>
+
+          <div class="control-stack">
+            <div class="control-row">
+              <div class="label-line">
+                <label for="boilAmountInput" data-i18n="boilAmountLabel">線の揺れ幅（トレス揺れ）</label>
+                <output id="boilAmountVal">2.3 px</output>
+              </div>
+              <input type="range" id="boilAmountInput" min="0" max="10" step="0.1" value="2.3" />
+            </div>
+
+            <div class="control-row">
+              <div class="label-line">
+                <label for="boilScaleInput" data-i18n="boilScaleLabel">うねり周期（小＝細かく波打つ）</label>
+                <output id="boilScaleVal">36 px</output>
+              </div>
+              <input type="range" id="boilScaleInput" min="12" max="96" step="1" value="36" />
+            </div>
+
+            <div class="control-row">
+              <div class="label-line">
+                <label for="roughAmountInput" data-i18n="roughAmountLabel">ペン先のざらつき</label>
+                <output id="roughAmountVal">0.75 px</output>
+              </div>
+              <input type="range" id="roughAmountInput" min="0" max="3" step="0.05" value="0.75" />
+            </div>
+
+            <div class="control-row">
+              <div class="label-line">
+                <label for="strokePulseInput" data-i18n="strokePulseLabel">線幅のゆらぎ（筆圧ムラ）</label>
+                <output id="strokePulseVal">0.35 px</output>
+              </div>
+              <input type="range" id="strokePulseInput" min="0" max="1.6" step="0.05" value="0.35" />
+            </div>
+
+            <div class="control-row">
+              <div class="label-line">
+                <label for="paperJitterInput" data-i18n="paperJitterLabel">用紙位置の微細ズレ</label>
+                <output id="paperJitterVal">0.25 px</output>
+              </div>
+              <input type="range" id="paperJitterInput" min="0" max="2.0" step="0.05" value="0.25" />
+            </div>
+
+            <!-- Conditional: Edge Focus -->
+            <div class="control-row conditional-box" id="edgeFocusBox">
+              <div class="label-line">
+                <label for="edgeFocusInput" data-i18n="edgeFocusLabel">輪郭への集中度（塗り保護）</label>
+                <output id="edgeFocusVal">80%</output>
+              </div>
+              <input type="range" id="edgeFocusInput" min="0" max="1" step="0.02" value="0.8" />
+            </div>
+
+            <!-- Conditional: Cel Offset -->
+            <div class="control-row conditional-box" id="celOffsetBox" hidden>
+              <div class="label-line">
+                <label for="celOffsetInput" data-i18n="celOffsetLabel">塗りの色ズレ幅</label>
+                <output id="celOffsetVal">3.4 px</output>
+              </div>
+              <input type="range" id="celOffsetInput" min="0" max="8" step="0.1" value="3.4" />
+            </div>
+
+            <!-- Conditional: Sketch Mode -->
+            <div class="conditional-box sketch-box" id="sketchOptionsBox" hidden>
+              <div class="sketch-colors-row">
+                <span data-i18n="inkColorLabel">インク色</span>
+                <div class="swatch-list">
+                  <button type="button" class="ink-swatch active" data-ink="#1F1E1C" style="--sw:#1F1E1C" title="#1F1E1C"></button>
+                  <button type="button" class="ink-swatch" data-ink="#243B6B" style="--sw:#243B6B" title="#243B6B"></button>
+                  <button type="button" class="ink-swatch" data-ink="#B93829" style="--sw:#B93829" title="#B93829"></button>
+                  <button type="button" class="ink-swatch" data-ink="#5A3E2E" style="--sw:#5A3E2E" title="#5A3E2E"></button>
+                  <input type="color" id="sketchInkPicker" value="#1F1E1C" />
+                </div>
+              </div>
+              <div class="control-row">
+                <div class="label-line">
+                  <label for="sketchThresholdInput" data-i18n="sketchThresholdLabel">線画の検出感度</label>
+                  <output id="sketchThresholdVal">0.24</output>
+                </div>
+                <input type="range" id="sketchThresholdInput" min="0.08" max="0.55" step="0.01" value="0.24" />
+              </div>
+              <div class="control-row">
+                <div class="label-line">
+                  <label for="sketchWashInput" data-i18n="sketchWashLabel">元色の残存量</label>
+                  <output id="sketchWashVal">16%</output>
+                </div>
+                <input type="range" id="sketchWashInput" min="0" max="0.75" step="0.01" value="0.16" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Background Settings -->
+        <section class="panel-card">
+          <div class="panel-title-row">
+            <h2 data-i18n="sec4Title">背景・用紙</h2>
+          </div>
+          <div class="bg-options-row">
+            <div class="seg-group full-width" id="bgModeGroup">
+              <button type="button" class="seg-btn active" data-bg="transparent" data-i18n="bgTrans">透過</button>
+              <button type="button" class="seg-btn" data-bg="paper" data-i18n="bgPaper">クリーム</button>
+              <button type="button" class="seg-btn" data-bg="white" data-i18n="bgWhite">白</button>
+              <button type="button" class="seg-btn" data-bg="custom" data-i18n="bgCustom">色指定</button>
+            </div>
+            <input type="color" id="bgColorPicker" value="#FAF6EE" hidden />
+          </div>
+          <p class="hint-note" data-i18n-html="hintPaste">
+            クリップボードの画像を <kbd>⌘V</kbd> / <kbd>Ctrl+V</kbd> で直接貼り付け可能
+          </p>
+        </section>
+      </div>
+    </aside>
+  </main>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
